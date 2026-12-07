@@ -57,6 +57,7 @@ if args.kd:
     handle = hook_features(student, fs)
     hook_features(teacher, ft)
 
+skipped = 0
 for epoch in range(args.epochs):
     for step, b in enumerate(loader):
         pv, pm = b["pixel_values"].to(device), b["pixel_mask"].to(device)
@@ -73,12 +74,16 @@ for epoch in range(args.epochs):
             loss = loss + l_feat + l_cls
         opt.zero_grad()
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(params, CLIP)
-        opt.step()
+        norm = torch.nn.utils.clip_grad_norm_(params, CLIP)
+        if torch.isfinite(norm):
+            opt.step()
+        else:  # шаг с NaN или inf пропускаем, чтобы не испортить веса
+            skipped += 1
         sched.step()
         if step % 50 == 0:
             print(epoch, step, round(loss.item(), 3))
 
+print('пропущено шагов:', skipped)
 if args.kd:
     handle.remove()
 torch.save(student.eval().cpu(), args.out)
